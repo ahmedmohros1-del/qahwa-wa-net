@@ -1,11 +1,14 @@
 /* قهوة ونت - service worker: كل حاجة متخزنة، اللعبة بتشتغل من غير نت */
-var CACHE = 'qahwanet-v1.0.0';
+var CACHE = 'qahwanet-v2.0.0';
 var ASSETS = [
   './',
   './index.html',
   './app.css',
   './config.js',
   './econ.js',
+  './scene3d.js',
+  './three.module.min.js',
+  './THREE-LICENSE.txt',
   './app.js',
   './manifest.webmanifest',
   './icon-192.png',

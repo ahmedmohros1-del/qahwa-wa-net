@@ -56,6 +56,12 @@
 
 <script src="./config.js"></script>
 <script src="./econ.js"></script>
+<script type="module">
+  import * as THREE from './three.module.min.js';
+  window.THREE = THREE;
+  window.dispatchEvent(new Event('three-ready'));
+</script>
+<script src="./scene3d.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

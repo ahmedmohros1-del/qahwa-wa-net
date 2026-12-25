@@ -1,7 +1,7 @@
 /* قهوة ونت - إعدادات اللعبة */
 (function (root) {
   var CONFIG = {
-    version: '1.0.0',
+    version: '2.0.0',
     saveKey: 'qahwanet_save_v1',
     offlineEfficiency: 0.5,
     offlineCapHours: 8,

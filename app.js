@@ -229,33 +229,16 @@
         '<div class="goalbar"><i id="goalbar" style="width:' + pct + '%"></i></div>' +
         '</div>';
     } else {
-      html += '<div class="goalstrip"><div class="lbl">خلصت كل الأهداف</div><div class="txt">الكافيه بتاعك كامل، كمّل وكبّر 😄</div></div>';
+      html += '<div class="goalstrip"><div class="lbl">خلصت كل الأهداف</div><div class="txt">الكافيه بتاعك كامل، كمّل وكبّر</div></div>';
     }
-
-    C.sections.forEach(function (sec) {
-      if (!state.sections[sec.id]) {
-        html += '<div class="sectcard">' +
-          '<div class="sechead"><div class="ico">' + ICON[sec.id] + '</div><h2>' + sec.name + '</h2>' +
-          '<div class="cnt">مقفول</div></div>' +
-          '<div class="locked">' + ICON.lock + '<span>افتح القسم من تاب المحل</span></div>' +
-          '<div class="btnrow one"><button class="btn ghost" data-act="unlock" data-sec="' + sec.id + '">افتح القسم - ' + money(sec.unlock) + '</button></div>' +
-          '</div>';
-        return;
-      }
-      var seats = state.seats[sec.id];
-      html += '<div class="sectcard">' +
-        '<div class="sechead"><div class="ico">' + ICON[sec.id] + '</div><h2>' + sec.name + '</h2>' +
-        '<div class="cnt">' + ratio(seats.length, sec.maxSeats) + ' كرسي</div></div>' +
-        '<div class="seats">';
-      for (var si = 0; si < sec.maxSeats; si++) {
-        if (si < seats.length) html += seatTile(sec, si);
-        else html += '<button class="seatempty" data-act="seat" data-sec="' + sec.id + '" aria-label="كرسي جديد"><span class="plus">+</span></button>';
-      }
-      html += '</div>';
-      html += '<div class="btnrow"><button class="btn ghost" data-act="upall" data-sec="' + sec.id + '">طور الكراسي</button>' +
-        '<button class="btn line" data-act="tab" data-tab="shop">روح المحل</button></div>';
-      html += '</div>';
-    });
+    html += '<div class="scenewrap"><canvas id="scene3d" aria-label="الكافيه"></canvas></div>';
+    html += '<div class="srow">' +
+      '<div class="sitem"><b id="stBusy">0</b><span>مشغول</span></div>' +
+      '<div class="sitem"><b id="stFree">0</b><span>فاضي</span></div>' +
+      '<div class="sitem"><b id="stStaff">0</b><span>الفريق</span></div>' +
+      '<div class="sitem"><b id="stAvg">0</b><span>متوسط المستوى</span></div>' +
+      '</div>';
+    html += '<div class="tip center">دوس على أي كرسي عشان تطوره · الكراسي الفاضية بتتشرى من المحل</div>';
     return html;
   }
 
@@ -289,6 +272,11 @@
         } else {
           html += '<button class="btn ghost" data-act="upall" data-sec="' + sec.id + '">طور الكراسي - ' + money(upSum) + '</button>';
         }
+        html += '</div>';
+        html += '<div class="seatlist">';
+        seats.forEach(function (s, i) {
+          html += '<button class="seatchip" data-act="seatopen" data-sec="' + sec.id + '" data-idx="' + i + '">كرسي ' + num(i + 1) + ' · م' + num(s.lvl) + '</button>';
+        });
         html += '</div>';
       }
       html += '</div>';
@@ -341,13 +329,28 @@
 
   function renderView() {
     var v = byId('view');
-    if (ui.tab === 'cafe') v.innerHTML = renderCafe();
-    else if (ui.tab === 'shop') v.innerHTML = renderShop();
-    else if (ui.tab === 'upgrades') v.innerHTML = renderUpgrades();
-    else v.innerHTML = renderStaff();
-    buildSeatEls();
+    if (ui.tab === 'cafe') {
+      v.innerHTML = renderCafe();
+      var cv = byId('scene3d');
+      if (cv && window.Cafe3D) {
+        window.Cafe3D.attach(cv);
+        if (!window.Cafe3D.ready()) {
+          var tries = 0;
+          var wait = setInterval(function () {
+            tries++;
+            if (window.THREE) { window.Cafe3D.setThree(window.THREE); window.Cafe3D.attach(cv); }
+            if (window.Cafe3D.ready() || tries > 40) clearInterval(wait);
+          }, 50);
+        }
+        window.Cafe3D.start();
+      }
+    } else {
+      if (window.Cafe3D) window.Cafe3D.stop();
+      if (ui.tab === 'shop') v.innerHTML = renderShop();
+      else if (ui.tab === 'upgrades') v.innerHTML = renderUpgrades();
+      else v.innerHTML = renderStaff();
+    }
     ui.dirty = false;
-    updateBars();
   }
 
   function buildSeatEls() {
@@ -426,12 +429,26 @@
     });
   }
 
+  function openLockedSheet(secId) {
+    var sec = secById(secId);
+    if (!sec || state.sections[secId]) return;
+    ui.sheet = { type: 'locked', secId: secId };
+    var can = state.cash >= sec.unlock;
+    openSheet('<h3>' + sec.name + '</h3>' +
+      '<div class="sub">' + sec.desc + '</div>' +
+      '<div class="kv"><span>سعر الفتح</span><b>' + money(sec.unlock) + '</b></div>' +
+      '<div class="kv"><span>الجلسة بتدفع</span><b>' + money(sec.base) + '</b></div>' +
+      '<button class="btn' + (can ? '' : ' cant') + '" data-act="unlock" data-sec="' + secId + '">افتح القسم - ' + money(sec.unlock) + '</button>' +
+      '<button class="btn ghost" data-act="close-sheet">تمام، قفل</button>');
+  }
+
   function unlockSection(secId) {
     var sec = secById(secId);
     if (state.sections[secId]) { toast('القسم ده مفتوح خلاص'); return; }
     spend(sec.unlock, function () {
       state.sections[secId] = true;
       state.seats[secId] = [{ lvl: 1, prog: 0 }];
+      closeSheet();
       toast('جامد! قسم ' + sec.name + ' اتفتح');
     });
   }
@@ -647,11 +664,30 @@
           state.cash += pay;
           state.totalEarned += pay;
           state.stats.sessions = (state.stats.sessions || 0) + 1;
-          showPop(sec.id, i, pay);
+          if (window.Cafe3D) window.Cafe3D.coin(sec.id, i, pay);
           guard++;
         }
       });
     });
+  }
+
+  function updateSceneStats() {
+    var b = byId('stBusy');
+    if (!b) return;
+    var busy = 0, free = 0, sum = 0, n = 0;
+    C.sections.forEach(function (sec) {
+      if (!state.sections[sec.id]) return;
+      state.seats[sec.id].forEach(function (seat) {
+        if ((seat.prog || 0) > 0.001) busy++; else free++;
+        sum += seat.lvl; n++;
+      });
+    });
+    b.textContent = busy;
+    byId('stFree').textContent = free;
+    var stf = 0;
+    Object.keys(state.staff || {}).forEach(function (k) { if (state.staff[k] > 0) stf++; });
+    byId('stStaff').textContent = stf;
+    byId('stAvg').textContent = n ? (sum / n).toFixed(1) : '0';
   }
 
   function frame() {
@@ -662,6 +698,7 @@
 
     updateCash();
     updateBars();
+    updateSceneStats();
 
     if (ui.dirty) renderView();
 
@@ -685,9 +722,17 @@
 
   /* ================= البدء ================= */
   function boot() {
+    if (window.Cafe3D) {
+      if (window.THREE) window.Cafe3D.setThree(window.THREE);
+      window.Cafe3D.init({
+        getState: function () { return state; },
+        onSeat: function (sec, idx) { openSeatSheet(sec, idx); },
+        onLocked: function (sec) { openLockedSheet(sec); }
+      });
+    }
     var had = load();
     setNavHeight();
-    window.addEventListener('resize', setNavHeight);
+    window.addEventListener('resize', function () { setNavHeight(); if (window.Cafe3D && ui.tab === 'cafe') window.Cafe3D.resize(); });
     window.addEventListener('orientationchange', setNavHeight);
     renderHeader();
     setTab('cafe');
@@ -729,5 +774,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  window.__cafe = { state: function () { return state; }, econ: E, config: C };
+  window.__cafe = { state: function () { return state; }, econ: E, config: C, scene: function () { return window.Cafe3D ? window.Cafe3D.stats() : null; } };
 })();
