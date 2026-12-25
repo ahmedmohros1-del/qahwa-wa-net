@@ -331,6 +331,8 @@
     var v = byId('view');
     if (ui.tab === 'cafe') {
       v.innerHTML = renderCafe();
+      lastFitH = 0;
+      fitScene();
       var cv = byId('scene3d');
       if (cv && window.Cafe3D) {
         window.Cafe3D.attach(cv);
@@ -671,6 +673,19 @@
     });
   }
 
+  var lastFitH = 0;
+  function fitScene() {
+    var wrap = document.querySelector('.scenewrap');
+    if (!wrap) return;
+    var top = wrap.getBoundingClientRect().top;
+    var avail = window.innerHeight - top - 214;
+    var h = Math.max(290, Math.min(640, Math.round(avail)));
+    if (Math.abs(h - lastFitH) < 2) return;
+    lastFitH = h;
+    wrap.style.height = h + 'px';
+    if (window.Cafe3D) window.Cafe3D.resize();
+  }
+
   function updateSceneStats() {
     var b = byId('stBusy');
     if (!b) return;
@@ -699,6 +714,7 @@
     updateCash();
     updateBars();
     updateSceneStats();
+    fitScene();
 
     if (ui.dirty) renderView();
 
@@ -732,7 +748,8 @@
     }
     var had = load();
     setNavHeight();
-    window.addEventListener('resize', function () { setNavHeight(); if (window.Cafe3D && ui.tab === 'cafe') window.Cafe3D.resize(); });
+    window.addEventListener('resize', function () {
+      lastFitH = 0; fitScene(); setNavHeight(); if (window.Cafe3D && ui.tab === 'cafe') window.Cafe3D.resize(); });
     window.addEventListener('orientationchange', setNavHeight);
     renderHeader();
     setTab('cafe');
@@ -755,6 +772,14 @@
     requestAnimationFrame(frame);
 
     if ('serviceWorker' in navigator) {
+      var hadCtl = !!navigator.serviceWorker.controller;
+      var reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadCtl) { hadCtl = true; return; }
+        if (reloaded) return;
+        reloaded = true;
+        location.reload();
+      });
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').then(function (reg) {
           reg.addEventListener('updatefound', function () {

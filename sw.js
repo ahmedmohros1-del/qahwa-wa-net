@@ -1,5 +1,5 @@
 /* قهوة ونت - service worker: كل حاجة متخزنة، اللعبة بتشتغل من غير نت */
-var CACHE = 'qahwanet-v2.0.0';
+var CACHE = 'qahwanet-v2.1.0';
 var ASSETS = [
   './',
   './index.html',

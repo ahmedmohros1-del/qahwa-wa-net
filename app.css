@@ -199,13 +199,17 @@ main {
   background: var(--card); border: 1px solid var(--line); border-radius: 26px;
   box-shadow: var(--shadow); overflow: hidden; margin-top: 12px;
 }
-.scenewrap canvas { display: block; width: 100%; }
+.scenewrap { min-height: 290px; max-height: 640px; }
+.scenewrap canvas { display: block; width: 100%; height: 100%; }
 
 /* المشهد 3D */
 .scenewrap { position: relative; }
 .coin3d {
-  position: absolute; left: 0; top: 0; font-size: 14px; font-weight: 800; color: var(--accent);
-  pointer-events: none; text-shadow: 0 0 6px #fff, 0 0 6px #fff; will-change: transform, opacity;
+  position: absolute; left: 0; top: 0; width: 27px; height: 27px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 9px; font-weight: 800; color: #7A4A00;
+  background: radial-gradient(circle at 35% 30%, #FFE08A, #F2B01E 60%, #C98A10);
+  border: 1.5px solid #FFF3CE; box-shadow: 0 2px 5px rgba(80,50,0,.28);
+  pointer-events: none; will-change: transform, opacity;
 }
 .scenemsg {
   position: absolute; inset: 0; display: grid; place-items: center; padding: 24px;

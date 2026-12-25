@@ -6,7 +6,10 @@
   var renderer = null, scene = null, camera = null, canvas = null, canvasEl = null;
   var raycaster = null, ndc = null;
   var desks = null, monitors = null, screens = null, keyboards = null, chairs = null, chairBacks = null, cups = null, shadows = null;
-  var bodies = null, heads = null;
+  var bodies = null, heads = null, hair = null;
+  var SHADOWS = true;
+  var maxSeats = 19;
+  var software = false;
   var dummy = null;
   var seats = [];              // {sec, idx, desk:{x,z}, chair:{x,z}}
   var seatByDeskInstance = []; // instanceId -> seat index
@@ -22,11 +25,15 @@
   var fallbackShown = false;
 
   var PAL = {
-    floor: 0xE9F1EF, wall: 0xE1EAE7, desk: 0xFBFDFC, deskEdge: 0xD8E3E0,
-    accent: 0x0E7C6B, accentLight: 0x7FD1C2, dark: 0x22303C, chair: 0xDCE7E4,
-    rug: 0xDDE9E5, skin: [0xE8C39E, 0xD2A177, 0xB57C50, 0x8D5A34],
-    shirt: [0x4A6E8A, 0x7A6A8F, 0xB06A5A, 0x3E6B63, 0x8A7A4A]
+    floor: 0xC08A56, floor2: 0xB47C4A, wall: 0xF0E6D6, wallBand: 0x2F5D57,
+    desk: 0x8A5A38, deskTop: 0x9C6A43, deskEdge: 0x4A3A2E,
+    accent: 0x0E7C6B, accentLight: 0x63E0C8, dark: 0x232A31, chair: 0x2E6B60,
+    rug: 0xB5654A, counter: 0xF7F1E6,
+    skin: [0xE8C39E, 0xD2A177, 0xB57C50, 0x8D5A34],
+    hair: [0x2B211C, 0x14100E, 0xC69A5A, 0x7A3B25, 0x8E8B86],
+    shirt: [0xE4572E, 0x2F7BE0, 0x7B4BE0, 0x1FA97E, 0xE8A317, 0xD6427E, 0x1B9AAA]
   };
+
 
   function st() { return opts.getState ? opts.getState() : null; }
 
@@ -70,20 +77,41 @@
     return m;
   }
 
+  function woodTexture() {
+    var cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    var g = cv.getContext('2d');
+    for (var i = 0; i < 4; i++) {
+      g.fillStyle = (i % 2) ? '#B9834F' : '#C48F5C';
+      g.fillRect(0, i * 32, 128, 32);
+      g.fillStyle = 'rgba(84,54,28,0.35)';
+      g.fillRect(0, i * 32, 128, 2);
+    }
+    for (var j = 0; j < 46; j++) {
+      g.fillStyle = 'rgba(110,72,36,' + (0.03 + Math.random() * 0.06).toFixed(3) + ')';
+      g.fillRect(Math.random() * 128, Math.random() * 128, 18 + Math.random() * 46, 1);
+    }
+    var t = new T.CanvasTexture(cv);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.repeat.set(4, 4);
+    t.anisotropy = 2;
+    return t;
+  }
+
   function buildRoom() {
     if (roomGroup) { scene.remove(roomGroup); }
     roomGroup = new T.Group();
 
-    var floorGeo = new T.PlaneGeometry(12, 9);
-    var floor = new T.Mesh(floorGeo, new T.MeshLambertMaterial({ color: PAL.floor }));
+    var floorGeo = new T.PlaneGeometry(13.5, 13.5);
+    var floor = new T.Mesh(floorGeo, new T.MeshLambertMaterial({ color: 0xFFFFFF, map: woodTexture() }));
     floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -1.2);
+    floor.receiveShadow = SHADOWS;
     roomGroup.add(floor);
 
-    var rug = new T.Mesh(new T.PlaneGeometry(8.4, 2.6), new T.MeshLambertMaterial({ color: PAL.rug }));
-    rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.01, 2.9);
-    roomGroup.add(rug);
 
     var wallMat = new T.MeshLambertMaterial({ color: PAL.wall });
+    var bandMat = new T.MeshLambertMaterial({ color: PAL.wallBand });
     var back = new T.Mesh(new T.PlaneGeometry(12, 3.2), wallMat);
     back.position.set(0, 1.6, -4.5);
     roomGroup.add(back);
@@ -91,13 +119,23 @@
     var left = new T.Mesh(new T.PlaneGeometry(9, 3.2), wallMat);
     left.rotation.y = Math.PI / 2; left.position.set(-6, 1.6, 0);
     roomGroup.add(left);
+    // شريط لون على الحيطة الورا
+    var bandB = new T.Mesh(new T.PlaneGeometry(12, 0.34), bandMat);
+    bandB.position.set(0, 0.17, -4.48);
+    roomGroup.add(bandB);
+    var bandL = new T.Mesh(new T.PlaneGeometry(9, 0.34), bandMat);
+    bandL.rotation.y = Math.PI / 2; bandL.position.set(-5.98, 0.17, 0);
+    roomGroup.add(bandL);
+    var bandR = new T.Mesh(new T.PlaneGeometry(9, 0.34), bandMat);
+    bandR.rotation.y = -Math.PI / 2; bandR.position.set(5.98, 0.17, 0);
+    roomGroup.add(bandR);
 
     var right = new T.Mesh(new T.PlaneGeometry(9, 3.2), wallMat);
     right.rotation.y = -Math.PI / 2; right.position.set(6, 1.6, 0);
     roomGroup.add(right);
 
     // حيطة قصيرة قدام مع باب في النص
-    var frontMat = new T.MeshLambertMaterial({ color: 0xE7F0ED });
+    var frontMat = new T.MeshLambertMaterial({ color: PAL.wall });
     var fl = new T.Mesh(new T.BoxGeometry(4.6, 0.55, 0.12), frontMat);
     fl.position.set(-3.7, 0.275, 4.44);
     roomGroup.add(fl);
@@ -106,7 +144,7 @@
     roomGroup.add(fr);
 
     // شباك على الحيطة اللي ورا
-    var winMat = new T.MeshLambertMaterial({ color: 0xD8EEE8 });
+    var winMat = new T.MeshLambertMaterial({ color: 0x9FD8EA });
     var win = new T.Mesh(new T.PlaneGeometry(3.4, 1.5), winMat);
     win.position.set(-3.4, 1.9, -4.47);
     roomGroup.add(win);
@@ -124,7 +162,7 @@
     roomGroup.add(sign);
 
     // باب
-    var doorMat = new T.MeshLambertMaterial({ color: PAL.accent });
+    var doorMat = new T.MeshLambertMaterial({ color: 0x6B4A2F });
     [[-0.85, 0], [0.85, 0]].forEach(function (p) {
       var post = new T.Mesh(new T.BoxGeometry(0.09, 1.9, 0.09), doorMat);
       post.position.set(p[0], 0.95, 4.4);
@@ -133,7 +171,7 @@
     var lintel = new T.Mesh(new T.BoxGeometry(1.8, 0.09, 0.09), doorMat);
     lintel.position.set(0, 1.9, 4.4);
     roomGroup.add(lintel);
-    var mat = new T.Mesh(new T.PlaneGeometry(1.6, 0.7), new T.MeshLambertMaterial({ color: 0xDCEFEA }));
+    var mat = new T.Mesh(new T.PlaneGeometry(1.6, 0.7), new T.MeshLambertMaterial({ color: 0x1E4E48 }));
     mat.rotation.x = -Math.PI / 2; mat.position.set(0, 0.012, 4.0);
     roomGroup.add(mat);
 
@@ -172,7 +210,7 @@
       };
       // كاونتر السناكس يظهر لما القسم يتفتح
       if (s.sections.snack) {
-        var counter = new T.Mesh(new T.BoxGeometry(4.2, 0.95, 0.45), new T.MeshLambertMaterial({ color: 0xFFFFFF }));
+        var counter = new T.Mesh(new T.BoxGeometry(4.2, 0.95, 0.45), new T.MeshLambertMaterial({ color: PAL.counter }));
         counter.position.set(3.2, 0.475, 0.75);
         propsGroup.add(counter);
         var counterTop = new T.Mesh(new T.BoxGeometry(4.2, 0.07, 0.5), new T.MeshLambertMaterial({ color: PAL.accent }));
@@ -214,7 +252,7 @@
     computeSeats();
     buildProps();
     var C = window.GAME_CONFIG;
-    var maxSeats = 19;
+    maxSeats = 19;
     if (!desks) {
       var deskGeo = new T.BoxGeometry(1, 0.72, 0.6);
       var monGeo = new T.BoxGeometry(0.5, 0.32, 0.05);
@@ -225,14 +263,14 @@
       var cupGeo = new T.CylinderGeometry(0.07, 0.055, 0.12, 8);
       var shadowGeo = new T.CircleGeometry(0.34, 10);
 
-      desks = makeInstanced(deskGeo, new T.MeshLambertMaterial({ color: PAL.desk }), maxSeats);
+      desks = makeInstanced(deskGeo, new T.MeshLambertMaterial({ color: PAL.deskTop }), maxSeats);
       monitors = makeInstanced(monGeo, new T.MeshLambertMaterial({ color: PAL.dark }), maxSeats);
       screens = makeInstanced(scrGeo, new T.MeshBasicMaterial({ color: PAL.accentLight }), maxSeats);
-      keyboards = makeInstanced(kbGeo, new T.MeshLambertMaterial({ color: 0xE9EFED }), maxSeats);
+      keyboards = makeInstanced(kbGeo, new T.MeshLambertMaterial({ color: 0x30383F }), maxSeats);
       chairs = makeInstanced(chairGeo, new T.MeshLambertMaterial({ color: PAL.chair }), maxSeats);
       chairBacks = makeInstanced(chairBackGeo, new T.MeshLambertMaterial({ color: PAL.chair }), maxSeats);
       cups = makeInstanced(cupGeo, new T.MeshLambertMaterial({ color: 0xE6A96B }), 6);
-      shadows = makeInstanced(shadowGeo, new T.MeshBasicMaterial({ color: 0x0F1B19, transparent: true, opacity: 0.07 }), maxSeats + 24);
+      shadows = makeInstanced(shadowGeo, new T.MeshBasicMaterial({ color: 0x14100C, transparent: true, opacity: 0.22 }), maxSeats + 24);
 
       [desks, monitors, screens, keyboards, chairs, chairBacks, cups, shadows].forEach(function (m) { scene.add(m); });
       screens.renderOrder = 1;
@@ -313,15 +351,21 @@
     [desks, monitors, screens, keyboards, chairs, chairBacks, cups, shadows].forEach(function (m) {
       m.instanceMatrix.needsUpdate = true;
     });
+    if (SHADOWS) {
+      [desks, chairs, chairBacks, monitors, cups].forEach(function (m) { m.castShadow = true; });
+    }
   }
 
   function buildCustomers() {
     if (bodies) return;
-    var bodyGeo = new T.CylinderGeometry(0.16, 0.2, 0.52, 7);
-    var headGeo = new T.SphereGeometry(0.13, 8, 6);
+    var bodyGeo = new T.CylinderGeometry(0.21, 0.27, 1.0, 8);
+    var headGeo = new T.SphereGeometry(0.17, 10, 8);
+    var hairGeo = new T.SphereGeometry(0.183, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
     bodies = makeInstanced(bodyGeo, new T.MeshLambertMaterial({ color: 0xFFFFFF }), 24);
     heads = makeInstanced(headGeo, new T.MeshLambertMaterial({ color: 0xFFFFFF }), 24);
-    scene.add(bodies); scene.add(heads);
+    hair = makeInstanced(hairGeo, new T.MeshLambertMaterial({ color: 0xFFFFFF }), 24);
+    scene.add(bodies); scene.add(heads); scene.add(hair);
+    if (SHADOWS) { bodies.castShadow = true; heads.castShadow = true; hair.castShadow = true; }
   }
 
   /* ---------------- الحركة ---------------- */
@@ -343,6 +387,7 @@
         c = custs[k] = {
           phase: 'in', t: 0, x: 0, z: 4.15, rot: Math.PI,
           shirt: PAL.shirt[(h >> 2) % PAL.shirt.length], skin: PAL.skin[h % PAL.skin.length],
+          hair: PAL.hair[(h >> 5) % PAL.hair.length],
           seat: seat, speed: 0.9 + ((seat.idx * 13) % 5) * 0.07
         };
       }
@@ -410,32 +455,52 @@
     var list = [];
     Object.keys(custs).forEach(function (k) {
       var c = custs[k];
-      list.push({ x: c.x, z: c.z, rot: c.rot, shirt: c.shirt, skin: c.skin, sit: c.phase === 'sit' });
+      list.push({ x: c.x, z: c.z, rot: c.rot, shirt: c.shirt, skin: c.skin, hair: c.hair, sit: c.phase === 'sit' });
     });
     staff.forEach(function (w) {
-      list.push({ x: w.x, z: w.z, rot: w.rot, shirt: PAL.accent, skin: 0xD2A177, sit: false });
+      list.push({ x: w.x, z: w.z, rot: w.rot, shirt: PAL.accent, skin: 0xD2A177, hair: PAL.hair[0], sit: false });
     });
     var maxP = Math.min(list.length, 24);
     for (i = 0; i < maxP; i++) {
       var p = list[i];
-      var y = p.sit ? 0.62 : 0.72;
-      dummy.position.set(p.x, y, p.z);
+      var sit = p.sit;
+      var by = sit ? 0.45 : 0.5;
+      var sy = sit ? 0.6 : 1;
       dummy.rotation.set(0, p.rot || 0, 0);
-      dummy.scale.set(1, p.sit ? 0.92 : 1, 1);
+      dummy.position.set(p.x, by, p.z);
+      dummy.scale.set(1, sy, 1);
       dummy.updateMatrix();
       bodies.setMatrixAt(i, dummy.matrix);
       bodies.setColorAt(i, new T.Color(p.shirt));
 
-      dummy.position.set(p.x, y + 0.4, p.z);
+      var hy = by + 0.5 * sy + 0.13;
+      dummy.position.set(p.x, hy, p.z);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       heads.setMatrixAt(i, dummy.matrix);
       heads.setColorAt(i, new T.Color(p.skin));
+
+      dummy.position.set(p.x, hy + 0.02, p.z);
+      dummy.updateMatrix();
+      hair.setMatrixAt(i, dummy.matrix);
+      hair.setColorAt(i, new T.Color(p.hair || PAL.hair[0]));
+
+      dummy.position.set(p.x, 0.008, p.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.set(0.85, 0.85, 1);
+      dummy.updateMatrix();
+      shadows.setMatrixAt(maxSeats + i, dummy.matrix);
     }
     var zero = new T.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
-    for (var j = maxP; j < 24; j++) { bodies.setMatrixAt(j, zero); heads.setMatrixAt(j, zero); }
-    bodies.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true;
+    for (var j = maxP; j < 24; j++) {
+      bodies.setMatrixAt(j, zero); heads.setMatrixAt(j, zero); hair.setMatrixAt(j, zero);
+      shadows.setMatrixAt(maxSeats + j, zero);
+    }
+    bodies.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; hair.instanceMatrix.needsUpdate = true;
+    shadows.instanceMatrix.needsUpdate = true;
     if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
     if (heads.instanceColor) heads.instanceColor.needsUpdate = true;
+    if (hair.instanceColor) hair.instanceColor.needsUpdate = true;
   }
 
   /* ---------------- العملات ---------------- */
@@ -447,17 +512,17 @@
     el.className = 'coin3d';
     el.textContent = '+' + fmtShort(amount);
     canvas.parentNode.appendChild(el);
-    coins.push({ el: el, x: seat.chair.x, y: 1.15, z: seat.chair.z, t: 0 });
-    if (coins.length > 12) { var old = coins.shift(); if (old.el.parentNode) old.el.parentNode.removeChild(old.el); }
+    coins.push({ el: el, x: seat.chair.x, y: 1.5, z: seat.chair.z, t: 0 });
+    if (coins.length > 6) { var old = coins.shift(); if (old.el.parentNode) old.el.parentNode.removeChild(old.el); }
   }
 
   function updateCoins(dt) {
     for (var i = coins.length - 1; i >= 0; i--) {
       var k = coins[i];
       k.t += dt;
-      if (k.t > 1.1) { if (k.el.parentNode) k.el.parentNode.removeChild(k.el); coins.splice(i, 1); continue; }
-      var p = k.t / 1.1;
-      var v = new T.Vector3(k.x, k.y + p * 0.9, k.z).project(camera);
+      if (k.t > 0.9) { if (k.el.parentNode) k.el.parentNode.removeChild(k.el); coins.splice(i, 1); continue; }
+      var p = k.t / 0.9;
+      var v = new T.Vector3(k.x, k.y + p * 0.55, k.z).project(camera);
       var w = canvas.clientWidth, h = canvas.clientHeight;
       var x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
       k.el.style.transform = 'translate(-50%,-50%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
@@ -494,17 +559,17 @@
   }
 
   function updateCamera() {
-    var r = 9.2;
-    camera.position.set(Math.sin(camAz) * r * 0.8, 7.4, Math.cos(camAz) * r);
-    camera.lookAt(0, 0.0, 0.35);
+    var r = 9.9;
+    camera.position.set(Math.sin(camAz) * r * 0.8, 6.9, Math.cos(camAz) * r);
+    camera.lookAt(0, 0.0, 1.05);
   }
 
   function resize() {
     if (!renderer || !canvas) return;
     var host = canvas.parentNode;
     var w = host.clientWidth || 360;
-    var h = Math.round(w * 0.78);
-    renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+    var h = host.clientHeight > 80 ? host.clientHeight : Math.round(w * 0.78);
+    renderer.setPixelRatio(Math.min(software ? 1 : 1.5, window.devicePixelRatio || 1));
     renderer.setSize(w, h, false);
     canvas.style.width = w + 'px';
     canvas.style.height = h + 'px';
@@ -588,22 +653,39 @@
         showFallback();
         return;
       }
-      renderer.setClearColor(0xFBFDFC, 1);
+      renderer.setClearColor(0xE9DFCF, 1);
       scene = new T.Scene();
-      scene.background = new T.Color(0xFBFDFC);
-      camera = new T.PerspectiveCamera(50, 1, 0.1, 60);
+      scene.background = new T.Color(0xE9DFCF);
+      camera = new T.PerspectiveCamera(46, 1, 0.1, 60);
       raycaster = new T.Raycaster();
       ndc = new T.Vector2();
       dummy = new T.Object3D();
 
-      scene.add(new T.AmbientLight(0xFFFFFF, 1.55));
-      scene.add(new T.HemisphereLight(0xFFFFFF, 0xD9E5E1, 0.85));
-      var dir = new T.DirectionalLight(0xFFFFFF, 1.15);
-      dir.position.set(5, 9, 7);
+      scene.add(new T.AmbientLight(0xFFF6E8, 1.05));
+      scene.add(new T.HemisphereLight(0xFFF1DC, 0x7A5A3C, 0.7));
+      var dir = new T.DirectionalLight(0xFFF2DC, 1.25);
+      dir.position.set(4.5, 9, 6.5);
       scene.add(dir);
-      var fill = new T.DirectionalLight(0xFFFFFF, 0.35);
+      var fill = new T.DirectionalLight(0xBFE6F0, 0.45);
       fill.position.set(-6, 5, -4);
       scene.add(fill);
+      try {
+        var gl = renderer.getContext();
+        var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        var name = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+        if (/swiftshader|software|basic render|llvmpipe/i.test(name)) { SHADOWS = false; software = true; }
+      } catch (e) { }
+      if (SHADOWS) {
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = T.PCFShadowMap;
+        dir.castShadow = true;
+        dir.shadow.mapSize.set(1024, 1024);
+        dir.shadow.camera.left = -8; dir.shadow.camera.right = 8;
+        dir.shadow.camera.top = 9; dir.shadow.camera.bottom = -6;
+        dir.shadow.camera.near = 0.5; dir.shadow.camera.far = 32;
+        dir.shadow.bias = -0.0012;
+        dir.shadow.normalBias = 0.02;
+      }
 
       buildRoom();
       buildCustomers();
@@ -616,6 +698,19 @@
     buildSeats();
     resize();
     requestAnimationFrame(resize);
+  }
+
+  var startAt = 0;
+  function dropShadows() {
+    if (!SHADOWS) return;
+    SHADOWS = false;
+    software = true;
+    if (renderer) {
+      renderer.shadowMap.enabled = false;
+      [desks, chairs, chairBacks, monitors, cups, bodies, heads, hair].forEach(function (m) {
+        if (m) { m.castShadow = false; m.material.needsUpdate = true; }
+      });
+    }
   }
 
   function showFallback() {
@@ -637,6 +732,7 @@
   function start() {
     if (!renderer || running) return;
     running = true;
+    startAt = performance.now();
     last = performance.now();
     lastFpsAt = last;
     framesSince = 0;
