@@ -16,7 +16,7 @@
 <header class="topbar">
   <div class="brandrow">
     <div class="brand">قهوة <span>ونت</span></div>
-    <div class="ver" id="ver">v2.1.0</div>
+    <div class="ver" id="ver">v2.1.1</div>
     <button class="gearbtn" data-act="gear" aria-label="الإعدادات">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
         <circle cx="12" cy="12" r="3.2"></circle>
@@ -51,7 +51,15 @@
   </button>
 </nav>
 
+<div id="savebanner" class="savebanner" hidden>
+  <div class="sbtxt">الحفظ مش شغال على المتصفح ده — تقدمك مش محفوظ. صدّر نسخة واحتفظ بها.</div>
+  <div class="sbrow">
+    <button class="btn ghost" data-act="export-save">صدّر الحفظ</button>
+    <button class="btn line" data-act="import-save">استورد حفظ</button>
+  </div>
+</div>
 <div id="toasts"></div>
+<input type="file" id="importfile" accept="application/json,.json" hidden>
 <div class="sheetwrap" id="sheetwrap" hidden><div class="sheet" id="sheet"></div></div>
 
 <script src="./config.js"></script>

@@ -227,3 +227,17 @@ main {
 .sitem{background:#fff;border:1px solid #E4E9E7;border-radius:14px;padding:9px 4px;text-align:center;box-shadow:0 1px 2px rgba(16,32,28,.04)}
 .sitem b{display:block;font-size:18px;color:#0E7C6B;font-weight:800;line-height:1.2}
 .sitem span{display:block;font-size:11px;color:#6B7A76;margin-top:2px}
+
+/* شريط تحذير الحفظ — ثابت مش توبيست */
+.savebanner {
+  position: fixed; left: 10px; right: 10px; z-index: 60;
+  bottom: calc(var(--navh, 76px) + env(safe-area-inset-bottom) + 10px);
+  background: #FDECEA; border: 1px solid #F2C7C1; border-radius: 16px;
+  padding: 10px 12px; box-shadow: 0 6px 18px rgba(120, 40, 30, .16);
+}
+.savebanner .sbtxt { font-size: 13.5px; line-height: 1.6; color: #8C2318; font-weight: 700; margin-bottom: 8px; }
+.savebanner .sbrow { display: flex; gap: 8px; }
+.savebanner .btn { min-height: 40px; font-size: 14px; }
+.scenemsgbox { max-width: 320px; }
+.scenemsgbox p { margin: 0; }
+.scenemsg .scenebtn { margin-top: 12px; min-height: 42px; font-size: 14px; }

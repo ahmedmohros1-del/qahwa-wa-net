@@ -18,17 +18,16 @@
   var coins = [];              // {el, x,y,z, t}
   var opts = { getState: null, onSeat: null, onLocked: null };
   var running = false, raf = null, last = 0, visible = false;
-  var roomGroup = null, zonesGroup = {};
-  var clockFrames = [], fps = 0, lastFpsAt = 0, framesSince = 0;
-  var MAX_CUST = 19;
+  var roomGroup = null;
+  var fps = 0, lastFpsAt = 0, framesSince = 0;
   var camAz = 0, dragging = false, dragStart = 0, dragX = 0;
   var fallbackShown = false;
 
   var PAL = {
-    floor: 0xC08A56, floor2: 0xB47C4A, wall: 0xF0E6D6, wallBand: 0x2F5D57,
-    desk: 0x8A5A38, deskTop: 0x9C6A43, deskEdge: 0x4A3A2E,
+    floor: 0xC08A56, wall: 0xF0E6D6, wallBand: 0x2F5D57,
+    deskTop: 0x9C6A43,
     accent: 0x0E7C6B, accentLight: 0x63E0C8, dark: 0x232A31, chair: 0x2E6B60,
-    rug: 0xB5654A, counter: 0xF7F1E6,
+    counter: 0xF7F1E6,
     skin: [0xE8C39E, 0xD2A177, 0xB57C50, 0x8D5A34],
     hair: [0x2B211C, 0x14100E, 0xC69A5A, 0x7A3B25, 0x8E8B86],
     shirt: [0xE4572E, 0x2F7BE0, 0x7B4BE0, 0x1FA97E, 0xE8A317, 0xD6427E, 0x1B9AAA]
@@ -650,7 +649,7 @@
       try {
         renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
       } catch (e) {
-        showFallback();
+        showFallback('المتصفح ده مش قادر يشغّل WebGL، فالمشهد ثلاثي الأبعاد مش متاح. باقي اللعبة شغالة عادي.');
         return;
       }
       renderer.setClearColor(0xE9DFCF, 1);
@@ -713,15 +712,23 @@
     }
   }
 
-  function showFallback() {
-    if (fallbackShown) return;
-    fallbackShown = true;
+  function showFallback(msg) {
     var host = canvas && canvas.parentNode;
     if (!host) return;
-    var d = document.createElement('div');
-    d.className = 'scenemsg';
-    d.textContent = 'المشهد 3D مش شغال على المتصفح ده، بس كل حاجة تانية شغالة: المحل والتطوير والفريق.';
-    host.appendChild(d);
+    fallbackShown = true;
+    var d = host.querySelector('.scenemsg');
+    if (!d) { d = document.createElement('div'); d.className = 'scenemsg'; host.appendChild(d); }
+    d.innerHTML = '<div class="scenemsgbox"><p>' +
+      (msg || 'المشهد ثلاثي الأبعاد مش شغال على المتصفح ده، بس كل حاجة تانية شغالة: المحل والتطوير والفريق.') +
+      '</p><button type="button" class="btn ghost scenebtn" data-act="retry3d">جرّب تشغيل المشهد تاني</button></div>';
+  }
+
+  function clearFallback() {
+    fallbackShown = false;
+    var host = canvas && canvas.parentNode;
+    if (!host) return;
+    var d = host.querySelector('.scenemsg');
+    if (d && d.parentNode) d.parentNode.removeChild(d);
   }
 
   function rebuild() {
@@ -758,6 +765,8 @@
     start: function () { visible = true; start(); },
     stop: function () { visible = false; stop(); },
     coin: coin,
+    fail: showFallback,
+    clearFail: clearFallback,
     screenOf: function (sec, idx) {
       if (!canvas || !camera) return null;
       for (var i = 0; i < seats.length; i++) {

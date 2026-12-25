@@ -18,14 +18,14 @@
       stats: { sessions: 0, offlineClaims: 0 },
       goalsDone: [],
       won: false,
-      lastSave: Date.now()
+      lastSave: Date.now(),
+      lastSeen: Date.now(),
+      pending: { amount: 0, secs: 0 }
     };
   }
 
   var state = newState();
-  var ui = { tab: 'cafe', sheet: null, dirty: true, lastSheetUpdate: 0, lastGoalUpdate: 0 };
-  var seatEls = {};
-  var pendingOffline = null;
+  var ui = { tab: 'cafe', sheet: null, dirty: true, lastSheetUpdate: 0, lastGoalUpdate: 0, lastStatsUpdate: 0 };
   var lastTick = Date.now();
   var lastSave = Date.now();
   var storageOK = true;
@@ -50,6 +50,13 @@
       C.sections.forEach(function (sec) {
         if (!Array.isArray(state.seats[sec.id])) state.seats[sec.id] = [];
       });
+      // ترحيل آمن من v1: الحفظ القديم فيه lastSave بس ومفيش lastSeen ولا pending
+      if (s.lastSeen === undefined || !isFinite(s.lastSeen)) {
+        state.lastSeen = isFinite(s.lastSave) ? s.lastSave : Date.now();
+      }
+      if (!state.pending || typeof state.pending !== 'object') state.pending = { amount: 0, secs: 0 };
+      state.pending.amount = isFinite(state.pending.amount) && state.pending.amount > 0 ? state.pending.amount : 0;
+      state.pending.secs = isFinite(state.pending.secs) && state.pending.secs > 0 ? state.pending.secs : 0;
       return true;
     } catch (err) {
       return false;
@@ -58,14 +65,22 @@
 
   function save() {
     state.lastSave = Date.now();
+    state.lastSeen = state.lastSave;
     lastSave = state.lastSave;
     if (!storageOK) return;
     try {
       localStorage.setItem(C.saveKey, JSON.stringify(state));
     } catch (err) {
       storageOK = false;
+      showSaveBanner();
       toast('مش قادر أحفظ التقدم على التليفون', 'bad');
     }
+  }
+
+  function showSaveBanner() {
+    var b = byId('savebanner');
+    if (!b) return;
+    b.hidden = false;
   }
 
   /* ================= أرقام ================= */
@@ -327,6 +342,46 @@
     return html;
   }
 
+  function ensureScene(cv) {
+    if (!window.Cafe3D || !cv) return;
+    if (window.THREE) window.Cafe3D.setThree(window.THREE);
+    window.Cafe3D.attach(cv);
+    window.Cafe3D.start();
+    if (window.Cafe3D.ready()) { window.Cafe3D.clearFail(); return; }
+    var tries = 0;
+    var wait = setInterval(function () {
+      tries++;
+      if (window.THREE && !window.Cafe3D.ready()) {
+        window.Cafe3D.setThree(window.THREE);
+        var again = byId('scene3d');
+        if (again) window.Cafe3D.attach(again);
+        window.Cafe3D.start();
+      }
+      if (window.Cafe3D.ready()) { clearInterval(wait); window.Cafe3D.clearFail(); return; }
+      if (tries > 40) {
+        clearInterval(wait);
+        window.Cafe3D.fail('المشهد ثلاثي الأبعاد مش قادر يحمّل على المتصفح ده. باقي اللعبة شغالة عادي: المحل والتطوير والفريق.');
+      }
+    }, 50);
+  }
+
+  function retryScene() {
+    if (!window.Cafe3D) return;
+    window.Cafe3D.clearFail();
+    var cv = byId('scene3d');
+    if (!cv) { setTab('cafe'); cv = byId('scene3d'); }
+    if (!cv) return;
+    if (window.THREE) { ensureScene(cv); return; }
+    toast('بحاول أشغّل المشهد تاني...');
+    import('./three.module.min.js?r=' + Date.now()).then(function (mod) {
+      window.THREE = mod;
+      var cv2 = byId('scene3d');
+      if (cv2) ensureScene(cv2);
+    }).catch(function () {
+      if (window.Cafe3D) window.Cafe3D.fail('لسه مش قادر أحمل ملفات المشهد. اتأكد إن النت شغال وجرب تاني.');
+    });
+  }
+
   function renderView() {
     var v = byId('view');
     if (ui.tab === 'cafe') {
@@ -334,18 +389,7 @@
       lastFitH = 0;
       fitScene();
       var cv = byId('scene3d');
-      if (cv && window.Cafe3D) {
-        window.Cafe3D.attach(cv);
-        if (!window.Cafe3D.ready()) {
-          var tries = 0;
-          var wait = setInterval(function () {
-            tries++;
-            if (window.THREE) { window.Cafe3D.setThree(window.THREE); window.Cafe3D.attach(cv); }
-            if (window.Cafe3D.ready() || tries > 40) clearInterval(wait);
-          }, 50);
-        }
-        window.Cafe3D.start();
-      }
+      if (cv && window.Cafe3D) ensureScene(cv);
     } else {
       if (window.Cafe3D) window.Cafe3D.stop();
       if (ui.tab === 'shop') v.innerHTML = renderShop();
@@ -353,40 +397,6 @@
       else v.innerHTML = renderStaff();
     }
     ui.dirty = false;
-  }
-
-  function buildSeatEls() {
-    seatEls = {};
-    C.sections.forEach(function (sec) {
-      if (!state.sections[sec.id]) return;
-      state.seats[sec.id].forEach(function (s, i) {
-        var key = sec.id + '-' + i;
-        var bar = document.querySelector('[data-bar="' + key + '"]');
-        var pop = document.querySelector('[data-pop="' + key + '"]');
-        if (bar) seatEls[key] = { bar: bar, pop: pop };
-      });
-    });
-  }
-
-  function updateBars() {
-    C.sections.forEach(function (sec) {
-      if (!state.sections[sec.id]) return;
-      var dur = E.seatDur(state, sec, C);
-      state.seats[sec.id].forEach(function (s, i) {
-        var ref = seatEls[sec.id + '-' + i];
-        if (ref && ref.bar) ref.bar.style.width = Math.min(100, (s.prog || 0) * 100) + '%';
-        void dur;
-      });
-    });
-  }
-
-  function showPop(secId, idx, amount) {
-    var ref = seatEls[secId + '-' + idx];
-    if (!ref || !ref.pop) return;
-    ref.pop.textContent = '+' + fmt(amount);
-    ref.pop.classList.remove('go');
-    void ref.pop.offsetWidth;
-    ref.pop.classList.add('go');
   }
 
   /* ================= التابات ================= */
@@ -502,6 +512,123 @@
     });
   }
 
+  /* ================= تصدير واستيراد الحفظ ================= */
+  function exportSave() {
+    try {
+      var payload = { app: 'qahwanet', kind: 'save', v: 1, exportedAt: new Date().toISOString(), state: state };
+      var blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      var d = new Date();
+      a.href = url;
+      a.download = 'qahwanet-save-' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('الملف نزل على التليفون');
+    } catch (err) {
+      toast('مش قادر أطلع ملف الحفظ', 'bad');
+    }
+  }
+
+  function validNumber(n, fallback) {
+    n = Number(n);
+    return isFinite(n) && n >= 0 ? n : fallback;
+  }
+
+  // بترجع حالة نضيفة مبنية من الملف، أو null لو الملف مش صالح
+  function validateSave(raw) {
+    var o = raw;
+    if (!o || typeof o !== 'object') return null;
+    if (o.app === 'qahwanet' && o.state && typeof o.state === 'object') o = o.state;
+    if (!o.sections || typeof o.sections !== 'object') return null;
+    if (!o.seats || typeof o.seats !== 'object') return null;
+    if (!isFinite(Number(o.cash)) || Number(o.cash) < 0) return null;
+    var st = newState();
+    st.cash = validNumber(o.cash, 0);
+    st.totalEarned = validNumber(o.totalEarned, 0);
+    st.won = !!o.won;
+    st.stats.sessions = validNumber(o.stats && o.stats.sessions, 0);
+    st.stats.offlineClaims = validNumber(o.stats && o.stats.offlineClaims, 0);
+    C.sections.forEach(function (sec) {
+      st.sections[sec.id] = !!o.sections[sec.id];
+      st.seats[sec.id] = [];
+      var arr = o.seats[sec.id];
+      if (Array.isArray(arr)) {
+        arr.slice(0, sec.maxSeats).forEach(function (seat) {
+          var lvl = Math.round(validNumber(seat && seat.lvl, 1));
+          var prog = validNumber(seat && seat.prog, 0);
+          st.seats[sec.id].push({
+            lvl: Math.max(1, Math.min(sec.maxLvl, lvl)),
+            prog: Math.min(0.999, prog)
+          });
+        });
+      }
+      if (st.sections[sec.id] && st.seats[sec.id].length === 0) st.seats[sec.id].push({ lvl: 1, prog: 0 });
+    });
+    if (!st.sections.pc) { st.sections.pc = true; }
+    if (!st.seats.pc.length) st.seats.pc.push({ lvl: 1, prog: 0 });
+    C.upgrades.forEach(function (def) {
+      var lvl = Math.round(validNumber(o.upgrades && o.upgrades[def.id], 0));
+      if (lvl > 0) st.upgrades[def.id] = Math.max(1, Math.min(def.max, lvl));
+    });
+    C.staff.forEach(function (def) {
+      var lvl = Math.round(validNumber(o.staff && o.staff[def.id], 0));
+      if (lvl > 0) st.staff[def.id] = Math.max(1, Math.min(def.max, lvl));
+    });
+    if (Array.isArray(o.goalsDone)) {
+      st.goalsDone = o.goalsDone.filter(function (id) {
+        return C.goals.some(function (g) { return g.id === id; });
+      });
+    }
+    return st;
+  }
+
+  var importCandidate = null;
+
+  function readImportFile(file) {
+    if (!file) return;
+    if (file.size > 1024 * 1024) { toast('الملف كبير أوي، ده مش ملف حفظ', 'bad'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = null;
+      try { parsed = JSON.parse(String(reader.result)); } catch (err) { parsed = null; }
+      var st = validateSave(parsed);
+      if (!st) {
+        importCandidate = null;
+        toast('الملف ده مش ملف حفظ صالح — تقدمك الحالي زي ما هو', 'bad');
+        return;
+      }
+      importCandidate = st;
+      ui.sheet = { type: 'import' };
+      openSheet('<h3>استيراد حفظ</h3>' +
+        '<div class="sub">الملف صالح. هيستبدل تقدمك الحالي.</div>' +
+        '<div class="kv"><span>الفلوس في الملف</span><b>' + money(st.cash) + '</b></div>' +
+        '<div class="kv"><span>إجمالي اللي اتكسب</span><b>' + money(st.totalEarned) + '</b></div>' +
+        '<div class="note">لو مش متأكد، اقفل ومفيش حاجة هتتغير.</div>' +
+        '<button class="btn danger" data-act="import-confirm">استورد واستبدل</button>' +
+        '<button class="btn ghost" data-act="close-sheet">لأ، قفل</button>');
+    };
+    reader.onerror = function () { toast('مش قادر أقرأ الملف', 'bad'); };
+    reader.readAsText(file);
+  }
+
+  function confirmImport() {
+    if (!importCandidate) { closeSheet(); return; }
+    state = importCandidate;
+    importCandidate = null;
+    state.lastSave = Date.now();
+    state.lastSeen = state.lastSave;
+    state.pending = { amount: 0, secs: 0 };
+    storageOK = true;
+    save();
+    closeSheet();
+    setTab('cafe');
+    updateCash();
+    toast('الحفظ اتحمّل');
+  }
+
   /* ================= الشيت ================= */
   function openSheet(html) {
     byId('sheet').innerHTML = html;
@@ -555,6 +682,7 @@
       '<div class="kv"><span>إجمالي اللي كسبته</span><b>' + money(state.totalEarned) + '</b></div>' +
       '<div class="kv"><span>جلسات خلصت</span><b>' + num(state.stats.sessions || 0) + '</b></div>' +
       '<div class="note">اللعبة بتشتغل من غير نت خالص، ومفيش أي إعلانات. التقدم محفوظ على التليفون.</div>' +
+      '<div class="btnrow"><button class="btn ghost" data-act="export-save">صدّر الحفظ</button><button class="btn ghost" data-act="import-save">استورد حفظ</button></div>' +
       '<button class="btn danger" data-act="askreset">امسح التقدم وابدأ من جديد</button>' +
       '<button class="btn ghost" data-act="close-sheet">قفل</button>';
     openSheet(html);
@@ -567,8 +695,9 @@
       '<button class="btn line" data-act="gear">لأ، رجعني</button>');
   }
 
-  function openOffline(pending) {
+  function openOffline() {
     ui.sheet = { type: 'offline' };
+    var pending = state.pending || { amount: 0, secs: 0 };
     var mins = Math.round(pending.secs / 60);
     var timeTxt = mins < 60 ? (mins + ' دقيقة') : (Math.round(mins / 60) + ' ساعة');
     openSheet('<h3>وانت مش موجود</h3>' +
@@ -623,18 +752,24 @@
       case 'staff': hireStaff(id); break;
       case 'maxseats': toast('القسم ده كامل، طور الكراسي بدل ما تزود'); break;
       case 'maxlvl': toast('ده أقصى مستوى خلاص'); break;
+      case 'retry3d': retryScene(); break;
+      case 'export-save': exportSave(); break;
+      case 'import-save': byId('importfile').click(); break;
+      case 'import-confirm': confirmImport(); break;
       case 'claim-offline':
-        if (pendingOffline) {
-          state.cash += pendingOffline.amount;
-          state.totalEarned += pendingOffline.amount;
+        if (state.pending && state.pending.amount >= 1) {
+          var claimed = state.pending.amount;
+          state.cash += claimed;
+          state.totalEarned += claimed;
           state.stats.offlineClaims = (state.stats.offlineClaims || 0) + 1;
-          pendingOffline = null;
+          state.pending = { amount: 0, secs: 0 };
+          state.lastSeen = Date.now();
           save();
           updateCash();
           checkGoals();
+          toast('الفلوس في جيبك');
         }
         closeSheet();
-        toast('الفلوس في جيبك');
         break;
     }
   });
@@ -712,9 +847,7 @@
     if (dt > 0) tick(Math.min(dt, 3600));
 
     updateCash();
-    updateBars();
-    updateSceneStats();
-    fitScene();
+    if (now - ui.lastStatsUpdate > 250) { ui.lastStatsUpdate = now; updateSceneStats(); }
 
     if (ui.dirty) renderView();
 
@@ -752,23 +885,27 @@
       lastFitH = 0; fitScene(); setNavHeight(); if (window.Cafe3D && ui.tab === 'cafe') window.Cafe3D.resize(); });
     window.addEventListener('orientationchange', setNavHeight);
     renderHeader();
+    var imp = byId('importfile');
+    if (imp) imp.addEventListener('change', function () { readImportFile(imp.files && imp.files[0]); imp.value = ''; });
     setTab('cafe');
 
     if (had) {
-      var away = (Date.now() - (state.lastSave || Date.now())) / 1000;
+      var away = (Date.now() - (state.lastSeen || Date.now())) / 1000;
       if (away > 90) {
         var gain = E.offlineGain(state, away, C);
         if (gain >= 1) {
-          pendingOffline = { amount: gain, secs: away };
+          state.pending.amount = (state.pending.amount || 0) + gain;
+          state.pending.secs = (state.pending.secs || 0) + Math.min(away, C.offlineCapHours * 3600);
         }
       }
     }
     lastTick = Date.now();
     state.lastSave = Date.now();
+    state.lastSeen = state.lastSave;
     save();
     checkGoals();
     renderView();
-    if (pendingOffline) openOffline(pendingOffline);
+    if (state.pending && state.pending.amount >= 1) openOffline();
     requestAnimationFrame(frame);
 
     if ('serviceWorker' in navigator) {
